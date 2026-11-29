@@ -17,13 +17,20 @@ import {
 import { RabbitMqClient } from '@/infra/rabbitmq/rabbitmq-client'
 import { RabbitMqEventConsumer } from '@/infra/rabbitmq/rabbitmq-event-consumer'
 import {
+  declareWeightGoalAchievedTopology,
+  WEIGHT_GOAL_ACHIEVED_DLQ,
+  WEIGHT_GOAL_ACHIEVED_QUEUE,
+} from '@/infra/rabbitmq/weight-goal-achieved-topology'
+import {
   declareWorkoutFinalizedConsumerTopology,
   declareWorkoutFinalizedTopology,
   SESSION_EVENTS_EXCHANGE,
 } from '@/infra/rabbitmq/workout-finalized-topology'
 import { badgeUnlockedV1Schema } from '@/modules/gamification/badge/events/badge-unlocked-v1'
 import { ProcessBadgeUnlocked } from '@/modules/notification/processing/process-badge-unlocked'
+import { ProcessWeightGoalAchieved } from '@/modules/notification/processing/process-weight-goal-achieved'
 import { workoutFinalizedV1Schema } from '@/modules/session/events/workout-finalized-v1'
+import { weightGoalAchievedV1Schema } from '@/modules/weight/events/weight-goal-achieved-v1'
 
 async function startOutboxWorker() {
   const config = outboxWorkerConfigSchema.parse(process.env)
@@ -38,6 +45,7 @@ async function startOutboxWorker() {
   const stop = new AbortController()
   const consumer = await makeConsumer()
   const badgeConsumer = makeBadgeConsumer()
+  const weightConsumer = makeWeightConsumer()
   const sessionPublisher = makePublisher(
     'session',
     declareWorkoutFinalizedTopology,
@@ -63,9 +71,27 @@ async function startOutboxWorker() {
           }
         )
       : undefined
-  const publishers = badgePublisher
-    ? [sessionPublisher, badgePublisher]
-    : [sessionPublisher]
+  const weightPublisher =
+    process.env.WEIGHT_OUTBOX_PUBLISHER_ENABLED === 'true'
+      ? makePublisher(
+          'weight',
+          declareWeightGoalAchievedTopology,
+          config.WEIGHT_OUTBOX_BATCH_SIZE,
+          (envelope, id) => {
+            const parsed = weightGoalAchievedV1Schema.safeParse(envelope)
+            return parsed.success && parsed.data.data.goalId === id
+              ? parsed.data
+              : undefined
+          }
+        )
+      : undefined
+  const publishers = [sessionPublisher]
+  if (badgePublisher) {
+    publishers.push(badgePublisher)
+  }
+  if (weightPublisher) {
+    publishers.push(weightPublisher)
+  }
   let shuttingDown: NodeJS.Timeout | undefined
 
   app.get('/health', (_request, reply) => {
@@ -73,11 +99,37 @@ async function startOutboxWorker() {
       !stop.signal.aborted &&
       publishers.every((publisher) => publisher.ready) &&
       (consumer?.ready ?? true) &&
-      (badgeConsumer?.ready ?? true)
+      (badgeConsumer?.ready ?? true) &&
+      (weightConsumer?.ready ?? true)
     return reply
       .code(ready ? 200 : 503)
       .send({ status: ready ? 'ok' : 'unavailable' })
   })
+
+  function makeWeightConsumer() {
+    if (process.env.WEIGHT_NOTIFICATIONS_CONSUMER_ENABLED !== 'true') {
+      return
+    }
+
+    return new RabbitMqEventConsumer(
+      new RabbitMqClient(
+        config.RABBITMQ_URL,
+        config.OUTBOX_CONFIRM_TIMEOUT_MS,
+        declareWeightGoalAchievedTopology
+      ),
+      new ProcessWeightGoalAchieved(db),
+      app.log,
+      {
+        prefetch: config.WEIGHT_NOTIFICATIONS_PREFETCH,
+        pollMs: config.OUTBOX_POLL_MS,
+        queue: WEIGHT_GOAL_ACHIEVED_QUEUE,
+        dlq: WEIGHT_GOAL_ACHIEVED_DLQ,
+        schema: weightGoalAchievedV1Schema,
+        eventLogFields: (event) => ({ goalId: event.data.goalId }),
+        depthPollMs: 60_000,
+      }
+    )
+  }
 
   function makeBadgeConsumer() {
     if (process.env.BADGE_NOTIFICATIONS_CONSUMER_ENABLED !== 'true') {
@@ -133,7 +185,7 @@ async function startOutboxWorker() {
   }
 
   function makePublisher(
-    source: 'session' | 'badge',
+    source: 'session' | 'badge' | 'weight',
     declareTopology: ConstructorParameters<typeof RabbitMqClient>[2],
     batchSize: number,
     parseEnvelope: (
@@ -141,6 +193,12 @@ async function startOutboxWorker() {
       aggregateId: string
     ) => { eventId: string; type: string; correlationId: string } | undefined
   ) {
+    const aggregateFields = {
+      session: 'sessionId',
+      badge: 'userBadgeId',
+      weight: 'goalId',
+    } as const
+    const aggregateField = aggregateFields[source]
     const outbox = new OutboxPublications(db, source)
     const broker = new RabbitMqClient(
       config.RABBITMQ_URL,
@@ -191,9 +249,7 @@ async function startOutboxWorker() {
           const fields = {
             eventId: event.eventId,
             source,
-            ...(source === 'session'
-              ? { sessionId: event.aggregateId }
-              : { userBadgeId: event.aggregateId }),
+            [aggregateField]: event.aggregateId,
             correlationId: envelope?.correlationId,
             attempts: event.attempts,
           }
@@ -298,6 +354,9 @@ async function startOutboxWorker() {
     }
     if (badgeConsumer) {
       running.push(badgeConsumer.run(stop.signal))
+    }
+    if (weightConsumer) {
+      running.push(weightConsumer.run(stop.signal))
     }
     running.push(...publishers.map((publisher) => publisher.run()))
     await Promise.all(running)

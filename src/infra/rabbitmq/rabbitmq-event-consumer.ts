@@ -48,6 +48,7 @@ export class RabbitMqEventConsumer<Event extends EventEnvelope> {
           value: unknown
         ): { success: true; data: Event } | { success: false }
       }
+      eventLogFields?: (event: Event) => Record<string, unknown>
       depthPollMs?: number
     }
   ) {}
@@ -135,6 +136,7 @@ export class RabbitMqEventConsumer<Event extends EventEnvelope> {
       eventId: event?.eventId,
       queue: this.config.queue,
       correlationId: event?.correlationId,
+      ...(event ? this.config.eventLogFields?.(event) : undefined),
     }
     while (!signal.aborted && this.broker.ready) {
       const outcome = event

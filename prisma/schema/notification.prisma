@@ -1,5 +1,6 @@
 enum NotificationType {
   BADGE_UNLOCKED
+  WEIGHT_GOAL_ACHIEVED
 }
 
 model Notification {
