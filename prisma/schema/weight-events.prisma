@@ -1,0 +1,18 @@
+model WeightEventOutbox {
+  eventId       String                        @id @db.Uuid
+  type          String
+  goalId        String
+  envelope      Json
+  createdAt     DateTime                      @default(now())
+  status        SessionEventPublicationStatus @default(PENDING)
+  attempts      Int                           @default(0)
+  nextAttemptAt DateTime                      @default(now())
+  leaseToken    String?                       @db.Uuid
+  leaseUntil    DateTime?
+  lastError     String?
+  publishedAt   DateTime?
+
+  @@unique([type, goalId])
+  @@index([status, nextAttemptAt, leaseUntil])
+  @@map("weight_event_outbox")
+}

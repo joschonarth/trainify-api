@@ -12,6 +12,7 @@ export async function achieveWeightGoalController(
   const achieveWeightGoalUseCase = makeAchieveWeightGoalUseCase()
 
   const { weightGoal, progress } = await achieveWeightGoalUseCase.execute({
+    correlationId: request.id,
     userId,
     goalId,
   })
