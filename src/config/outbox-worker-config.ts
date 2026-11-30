@@ -31,6 +31,18 @@ export const outboxWorkerConfigSchema = z
       .max(65_535)
       .default(3334),
     OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
+    WEIGHT_OUTBOX_BATCH_SIZE: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(20),
+    WEIGHT_NOTIFICATIONS_PREFETCH: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(10),
     BADGE_OUTBOX_BATCH_SIZE: z.coerce
       .number()
       .int()

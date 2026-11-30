@@ -1,5 +1,6 @@
 import type { Notification } from 'generated/prisma'
-import { badgeNotificationDataSchema } from '../schemas/notification.schema'
+
+import { notificationSchema } from '../schemas/notification.schema'
 
 export function toNotificationDto({
   id,
@@ -8,15 +9,16 @@ export function toNotificationDto({
   createdAt,
   readAt,
 }: Notification) {
-  const snapshot = badgeNotificationDataSchema.safeParse(data)
+  const snapshot = notificationSchema.safeParse({
+    id,
+    type,
+    data,
+    createdAt: createdAt.toISOString(),
+    readAt: readAt?.toISOString() ?? null,
+  })
   if (!snapshot.success) {
     throw new Error('Invalid persisted notification data')
   }
-  return {
-    id,
-    type,
-    data: snapshot.data,
-    createdAt: createdAt.toISOString(),
-    readAt: readAt?.toISOString() ?? null,
-  }
+
+  return snapshot.data
 }

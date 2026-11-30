@@ -32,13 +32,36 @@ export const badgeNotificationDataSchema = z.object({
   unlockedAt: z.iso.datetime(),
 })
 
-export const notificationSchema = z.object({
+export const weightGoalNotificationDataSchema = z.object({
+  goalId: z.string().min(1),
+  achievedAt: z.iso.datetime(),
+})
+
+const notificationBaseSchema = z.object({
   id: notificationIdSchema,
-  type: z.literal('BADGE_UNLOCKED'),
-  data: badgeNotificationDataSchema,
   createdAt: z.iso.datetime(),
   readAt: z.iso.datetime().nullable(),
 })
+
+const badgeNotificationSchema = notificationBaseSchema.extend({
+  type: z.literal('BADGE_UNLOCKED'),
+  data: badgeNotificationDataSchema,
+})
+
+const weightGoalNotificationSchema = notificationBaseSchema.extend({
+  type: z.literal('WEIGHT_GOAL_ACHIEVED'),
+  data: weightGoalNotificationDataSchema,
+})
+
+export const notificationSchema = z.discriminatedUnion('type', [
+  badgeNotificationSchema,
+  weightGoalNotificationSchema,
+])
+
+export const readNotificationSchema = z.discriminatedUnion('type', [
+  badgeNotificationSchema.extend({ readAt: z.iso.datetime() }),
+  weightGoalNotificationSchema.extend({ readAt: z.iso.datetime() }),
+])
 
 export const notificationPageSchema = z.object({
   items: z.array(notificationSchema),

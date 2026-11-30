@@ -1,13 +1,19 @@
+import { randomUUID } from 'node:crypto'
 import type { WeightGoal } from 'generated/prisma'
 
 import { NotAllowedError } from '@/shared/errors/not-allowed.error'
 import { ResourceNotFoundError } from '@/shared/errors/resource-not-found.error'
 
 import { WeightGoalNotAchievedError } from '../errors/weight-goal-not-achieved.error'
+import {
+  WEIGHT_GOAL_ACHIEVED_V1,
+  weightGoalAchievedV1Schema,
+} from '../events/weight-goal-achieved-v1'
 import type { WeightUnitOfWork } from '../repositories/weight-unit-of-work'
 import { calculateWeightGoalProgress } from '../utils/calculate-weight-goal-progress'
 
 interface AchieveWeightGoalUseCaseRequest {
+  correlationId?: string
   goalId: string
   userId: string
 }
@@ -21,6 +27,7 @@ export class AchieveWeightGoalUseCase {
   constructor(private readonly weightUnitOfWork: WeightUnitOfWork) {}
 
   async execute({
+    correlationId,
     goalId,
     userId,
   }: AchieveWeightGoalUseCaseRequest): Promise<AchieveWeightGoalUseCaseResponse> {
@@ -71,6 +78,18 @@ export class AchieveWeightGoalUseCase {
 
       await repositories.goals.markAsAchieved(goal.id, achievedAt)
       await repositories.goals.updateProgress(goal.id, 100)
+
+      const eventId = randomUUID()
+
+      await repositories.outbox.create(
+        weightGoalAchievedV1Schema.parse({
+          eventId,
+          type: WEIGHT_GOAL_ACHIEVED_V1,
+          occurredAt: achievedAt.toISOString(),
+          correlationId: correlationId ?? eventId,
+          data: { userId, goalId },
+        })
+      )
 
       return {
         weightGoal: { ...goal, achievedAt, isActive: false, progress: 100 },

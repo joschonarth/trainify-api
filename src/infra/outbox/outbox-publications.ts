@@ -15,14 +15,25 @@ export class OutboxPublications {
 
   constructor(
     private readonly db: PrismaClient,
-    source: 'session' | 'badge'
+    source: 'session' | 'badge' | 'weight'
   ) {
-    this.table =
-      source === 'session'
-        ? Prisma.sql`session_event_outbox`
-        : Prisma.sql`badge_event_outbox`
-    this.identity =
-      source === 'session' ? Prisma.sql`"sessionId"` : Prisma.sql`"userBadgeId"`
+    const sources = {
+      session: {
+        table: Prisma.sql`session_event_outbox`,
+        identity: Prisma.sql`"sessionId"`,
+      },
+      badge: {
+        table: Prisma.sql`badge_event_outbox`,
+        identity: Prisma.sql`"userBadgeId"`,
+      },
+      weight: {
+        table: Prisma.sql`weight_event_outbox`,
+        identity: Prisma.sql`"goalId"`,
+      },
+    }
+
+    this.table = sources[source].table
+    this.identity = sources[source].identity
   }
 
   reserve(limit: number, leaseMs: number) {
